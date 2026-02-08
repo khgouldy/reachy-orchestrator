@@ -1,0 +1,44 @@
+from pydantic_settings import BaseSettings
+from typing import Literal
+
+
+class Settings(BaseSettings):
+    # Server
+    host: str = "0.0.0.0"
+    port: int = 8200
+    log_level: str = "INFO"
+
+    # CORS
+    cors_origins: list[str] = ["http://localhost:8200", "http://localhost:3000"]
+
+    # Pi Agent connection
+    agent_url: str = "http://localhost:8100"
+    agent_mock: bool = True  # Use mock agent (no Pi needed)
+
+    # Ollama
+    ollama_url: str = "http://localhost:11434"
+    ollama_text_model: str = "qwen3:8b"
+    ollama_vision_model: str = "kimi-vl-a3b-thinking"
+    ollama_escalation_model: str = "deepseek-r1:14b"  # Complex reasoning
+
+    # STT
+    stt_backend: Literal["faster-whisper", "none"] = "faster-whisper"
+    stt_model: str = "large-v3-turbo"
+
+    # TTS
+    tts_backend: Literal["piper", "none"] = "piper"
+    tts_voice: str = "en_US-lessac-medium"
+    tts_speed: float = 1.0
+
+    # Persistence
+    db_path: str = "data/conversations.db"
+
+    # Conversation
+    conversation_timeout: float = 60.0
+    max_context_messages: int = 20
+    default_prompt_mode: str = "conversational"
+
+    # LLM routing
+    complexity_threshold: float = 0.7
+
+    model_config = {"env_prefix": "ORCH_", "env_file": ".env"}

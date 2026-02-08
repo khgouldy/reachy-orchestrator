@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Reachy Orchestrator</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+
+  <!-- Header -->
+  <header class="header">
+    <div class="header-left">
+      <h1>Reachy Orchestrator</h1>
+    </div>
+    <div class="header-right">
+      <span id="header-status" class="status-dot status-unknown" title="Checking..."></span>
+      <span id="header-status-text" class="status-text">Connecting...</span>
+    </div>
+  </header>
+
+  <!-- Main layout -->
+  <div class="layout">
+
+    <!-- Left column: Status + Vision + History -->
+    <aside class="sidebar">
+
+      <!-- System Status Panel -->
+      <section class="card" id="status-panel">
+        <h2>System Status</h2>
+        <div class="status-grid">
+          <div class="status-row">
+            <span class="status-label">Agent</span>
+            <span id="st-agent" class="status-badge status-unknown">--</span>
+          </div>
+          <div class="status-row">
+            <span class="status-label">Ollama</span>
+            <span id="st-ollama" class="status-badge status-unknown">--</span>
+          </div>
+          <div class="status-row">
+            <span class="status-label">STT</span>
+            <span id="st-stt" class="status-badge status-unknown">--</span>
+          </div>
+          <div class="status-row">
+            <span class="status-label">TTS</span>
+            <span id="st-tts" class="status-badge status-unknown">--</span>
+          </div>
+          <div class="status-row">
+            <span class="status-label">Vision</span>
+            <span id="st-vision" class="status-badge status-unknown">--</span>
+          </div>
+          <div class="status-row">
+            <span class="status-label">Models</span>
+            <span id="st-models" class="status-value mono">--</span>
+          </div>
+          <div class="status-row">
+            <span class="status-label">Uptime</span>
+            <span id="st-uptime" class="status-value mono">--</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Vision Panel -->
+      <section class="card" id="vision-panel">
+        <h2>Vision</h2>
+        <div class="vision-controls">
+          <textarea id="vision-prompt" rows="2" placeholder="Optional prompt (e.g. 'What do you see?')"></textarea>
+          <button id="vision-btn" class="btn btn-primary">Capture &amp; Describe</button>
+        </div>
+        <div id="vision-result" class="vision-result hidden">
+          <p id="vision-description"></p>
+          <div class="meta mono">
+            <span id="vision-model"></span>
+            <span id="vision-latency"></span>
+          </div>
+        </div>
+        <div id="vision-error" class="error-box hidden"></div>
+      </section>
+
+      <!-- Conversation History Panel -->
+      <section class="card" id="history-panel">
+        <h2>Conversations</h2>
+        <button id="history-refresh" class="btn btn-small">Refresh</button>
+        <ul id="history-list" class="history-list">
+          <li class="history-empty">No conversations yet</li>
+        </ul>
+      </section>
+
+    </aside>
+
+    <!-- Right column: Chat -->
+    <main class="chat-area">
+      <section class="card chat-card">
+        <div class="chat-header">
+          <h2>Chat</h2>
+          <div class="chat-controls">
+            <select id="mode-select" title="Conversation mode">
+              <option value="conversational">Conversational</option>
+              <option value="qa_bot">Q&amp;A Bot</option>
+              <option value="object_identifier">Object Identifier</option>
+            </select>
+            <label class="checkbox-label" title="Include camera frame with message">
+              <input type="checkbox" id="include-vision">
+              <span>Include Vision</span>
+            </label>
+          </div>
+          <div class="chat-meta">
+            <span class="mono" id="chat-conv-id">No active conversation</span>
+            <button id="chat-new-btn" class="btn btn-small">New Chat</button>
+          </div>
+        </div>
+        <div id="messages" class="messages"></div>
+        <div class="chat-input-row">
+          <input type="text" id="chat-input" placeholder="Type a message..." autocomplete="off">
+          <button id="chat-send" class="btn btn-primary">Send</button>
+        </div>
+        <div id="ws-status" class="ws-status">
+          <span id="ws-dot" class="status-dot status-unknown"></span>
+          <span id="ws-text" class="mono">WebSocket: connecting...</span>
+        </div>
+      </section>
+    </main>
+
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
