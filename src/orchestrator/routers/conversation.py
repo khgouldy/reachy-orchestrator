@@ -1,10 +1,12 @@
-"""Main conversation endpoint: text in -> LLM response + expression out.
+"""Conversation endpoint with multi-modal context fusion, tool calling, and memory.
 
-Also provides:
-- POST /transcribe — standalone STT (audio -> text)
-- POST /conversation/audio — full audio pipeline (audio -> STT -> LLM -> TTS -> audio)
-- GET /conversation/history/{conversation_id} — message history from DB
-- GET /conversation/list — recent conversation summaries
+Features integrated:
+- #1  LLM function calling (tools for robot control)
+- #2  Persistent memory (inject recalled memories into context)
+- #4  Vision awareness (inject scene context into system prompt)
+- #5  Attention tracking (notify behavior engine of conversation state)
+- #8  Multi-modal context fusion (blend vision + memory + conversation)
+- #10 Smart expression engine (LLM-driven via tool calling)
 """
 
 import asyncio
@@ -16,9 +18,32 @@ from orchestrator.models.schemas import (
     ConversationRequest, ConversationResponse,
     TranscribeRequest, TranscribeResponse,
     AudioConversationRequest,
+    MemoryRequest, MemoryResponse,
 )
 
 router = APIRouter()
+
+
+def _build_enriched_system_prompt(
+    base_prompt: str,
+    memory_context: str = "",
+    awareness_context: str = "",
+) -> str:
+    """Fuse memory + vision awareness into the system prompt."""
+    parts = [base_prompt]
+    if memory_context:
+        parts.append(f"\n\n{memory_context}")
+    if awareness_context:
+        parts.append(f"\n\n{awareness_context}")
+    if memory_context or awareness_context:
+        parts.append(
+            "\n\nYou have access to tools for controlling your body (look_at, express, "
+            "wiggle_antennas, look_around) and storing memories (remember). Use them "
+            "naturally when appropriate — nod when agreeing, look toward things you "
+            "describe, remember facts the user shares, and express matching emotions."
+        )
+    return "\n".join(parts)
+
 
 @router.post("/conversation/message", response_model=ConversationResponse)
 async def handle_message(request: Request, req: ConversationRequest):
@@ -31,12 +56,34 @@ async def handle_message(request: Request, req: ConversationRequest):
     conv.add_message("user", req.text)
     conv_mgr.persist_message(conv.id, "user", req.text)
 
+    # Notify behavior engine that user is interacting
+    behavior = getattr(app.state, "behavior_engine", None)
+    if behavior:
+        behavior.mark_interaction()
+
     # Select system prompt based on requested mode
     prompt_loader = getattr(app.state, "prompt_loader", None)
     if prompt_loader is not None:
-        system_prompt = prompt_loader.get(req.mode)
+        base_prompt = prompt_loader.get(req.mode)
     else:
-        system_prompt = getattr(app.state, "system_prompt", "")
+        base_prompt = getattr(app.state, "system_prompt", "")
+
+    # ── Multi-modal context fusion (#8) ──────────────────────────────────
+    # Recall relevant memories
+    memory_context = ""
+    memory_svc = getattr(app.state, "memory_service", None)
+    if memory_svc:
+        memory_context = await memory_svc.format_context(req.text)
+
+    # Get current scene awareness
+    awareness_context = ""
+    awareness_svc = getattr(app.state, "awareness_service", None)
+    if awareness_svc:
+        awareness_context = awareness_svc.format_context()
+
+    system_prompt = _build_enriched_system_prompt(
+        base_prompt, memory_context, awareness_context,
+    )
 
     # Optionally capture a frame for vision
     images = None
@@ -45,63 +92,47 @@ async def handle_message(request: Request, req: ConversationRequest):
         if frame_bytes:
             images = [frame_bytes]
 
-    # Route to LLM
+    # Route to LLM (with tools if enabled)
     llm_router = app.state.llm_router
     context = conv.get_context()
+    tools = getattr(app.state, "tool_definitions", None)
+
+    if behavior:
+        await behavior.notify_thinking()
+
     response_text, model_used = await llm_router.route(
         messages=context,
         system_prompt=system_prompt,
         images=images,
+        tools=tools if not images else None,  # Don't use tools with vision model
     )
     conv.add_message("assistant", response_text)
     conv_mgr.persist_message(conv.id, "assistant", response_text, model_used=model_used)
-
-    # Infer expression from response
-    expression = _infer_expression(response_text)
 
     # Generate TTS audio (if available)
     audio_b64 = None
     if hasattr(app.state, "tts_service") and app.state.tts_service.is_available:
         audio_b64, _sr = await app.state.tts_service.synthesize_base64(response_text)
 
-    # Fire-and-forget: trigger expression + speak on the robot
-    if hasattr(app.state, "reachy_client"):
-        if expression:
-            asyncio.create_task(app.state.reachy_client.expression(expression))
+    # Notify behavior engine
+    if behavior:
         if audio_b64:
-            asyncio.create_task(app.state.reachy_client.speak(audio_b64))
+            await behavior.notify_speaking()
+        await behavior.notify_done()
+
+    # Fire-and-forget: speak on the robot
+    if hasattr(app.state, "reachy_client") and audio_b64:
+        asyncio.create_task(app.state.reachy_client.speak(audio_b64))
 
     elapsed = (time.monotonic() - start) * 1000
 
     return ConversationResponse(
         text=response_text,
         audio_base64=audio_b64,
-        expression=expression,
         model_used=model_used,
         conversation_id=conv.id,
         latency_ms=round(elapsed),
     )
-
-
-def _infer_expression(text: str) -> str | None:
-    """Simple keyword-based expression inference.
-
-    Maps LLM response content to robot expressions.
-    """
-    lower = text.lower()
-    if any(w in lower for w in ["yes", "sure", "absolutely", "correct", "right"]):
-        return "nod_yes"
-    if any(w in lower for w in ["no", "don't", "can't", "won't", "not"]):
-        return "shake_no"
-    if any(w in lower for w in ["think", "consider", "hmm", "let me", "interesting"]):
-        return "thinking"
-    if any(w in lower for w in ["sorry", "unfortunately", "sad", "afraid"]):
-        return "sad"
-    if any(w in lower for w in ["confused", "unclear", "not sure"]):
-        return "confused"
-    if any(w in lower for w in ["hello", "hi", "hey", "greetings"]):
-        return "greeting"
-    return "happy"
 
 
 @router.post("/transcribe", response_model=TranscribeResponse)
@@ -124,6 +155,11 @@ async def handle_audio_message(request: Request, req: AudioConversationRequest):
     start = time.monotonic()
     app = request.app
 
+    # Notify behavior engine: user is speaking
+    behavior = getattr(app.state, "behavior_engine", None)
+    if behavior:
+        await behavior.notify_listening()
+
     # Step 1: Transcribe audio to text
     stt = app.state.stt_service
     if not stt.is_available:
@@ -138,6 +174,8 @@ async def handle_audio_message(request: Request, req: AudioConversationRequest):
     text = await stt.transcribe(audio_bytes, req.sample_rate)
 
     if not text.strip():
+        if behavior:
+            await behavior.notify_done()
         return ConversationResponse(
             text="",
             model_used="none",
@@ -153,6 +191,41 @@ async def handle_audio_message(request: Request, req: AudioConversationRequest):
         mode=req.mode,
     )
     return await handle_message(request, text_req)
+
+
+# ---------------------------------------------------------------------------
+# Memory endpoints
+# ---------------------------------------------------------------------------
+
+@router.post("/memory/store")
+async def store_memory(request: Request, req: MemoryRequest):
+    """Manually store a memory fact."""
+    memory = getattr(request.app.state, "memory_service", None)
+    if not memory:
+        return {"status": "memory service not available"}
+    await memory.store(req.fact, req.category)
+    return {"status": "stored", "fact": req.fact}
+
+
+@router.get("/memory/recall", response_model=MemoryResponse)
+async def recall_memories(request: Request, query: str = "", limit: int = 10):
+    """Recall memories, optionally filtered by query keywords."""
+    memory = getattr(request.app.state, "memory_service", None)
+    if not memory:
+        return MemoryResponse(memories=[], total_count=0)
+    memories = await memory.recall(query, limit)
+    total = await memory.count()
+    return MemoryResponse(memories=memories, total_count=total)
+
+
+@router.delete("/memory/clear")
+async def clear_memories(request: Request):
+    """Clear all stored memories."""
+    memory = getattr(request.app.state, "memory_service", None)
+    if not memory:
+        return {"status": "memory service not available"}
+    await memory.clear()
+    return {"status": "cleared"}
 
 
 # ---------------------------------------------------------------------------

@@ -41,4 +41,21 @@ class Settings(BaseSettings):
     # LLM routing
     complexity_threshold: float = 0.7
 
+    # Memory
+    memory_enabled: bool = True
+    memory_max_context: int = 10
+
+    # Vision awareness
+    awareness_enabled: bool = True
+    awareness_interval: float = 10.0  # seconds between captures
+    awareness_buffer_size: int = 6
+
+    # Behavior engine
+    behavior_enabled: bool = True
+    behavior_idle_timeout: float = 30.0
+    behavior_curiosity_interval: float = 45.0
+
+    # Tool calling
+    tool_calling_enabled: bool = True
+
     model_config = {"env_prefix": "ORCH_", "env_file": ".env"}

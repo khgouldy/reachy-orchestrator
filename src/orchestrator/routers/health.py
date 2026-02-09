@@ -34,6 +34,23 @@ async def health_check(request: Request):
     vision_model = settings.ollama_vision_model
     vision_available = ollama_connected and vision_model in models_available
 
+    # Memory count
+    memory_count = 0
+    memory_svc = getattr(request.app.state, "memory_service", None)
+    if memory_svc:
+        memory_count = await memory_svc.count()
+
+    # Awareness and behavior state
+    awareness_svc = getattr(request.app.state, "awareness_service", None)
+    awareness_active = bool(awareness_svc and awareness_svc.enabled)
+
+    behavior = getattr(request.app.state, "behavior_engine", None)
+    behavior_state = behavior.state.value if behavior else "disabled"
+
+    # Available prompt modes
+    prompt_loader = getattr(request.app.state, "prompt_loader", None)
+    available_modes = prompt_loader.list_modes() if prompt_loader else []
+
     return HealthResponse(
         status="ok",
         agent_connected=agent_connected,
@@ -41,6 +58,10 @@ async def health_check(request: Request):
         stt_available=stt_available,
         tts_available=tts_available,
         vision_available=vision_available,
+        memory_count=memory_count,
+        awareness_active=awareness_active,
+        behavior_state=behavior_state,
         models_available=models_available,
+        available_modes=available_modes,
         uptime_seconds=time.time() - start_time,
     )

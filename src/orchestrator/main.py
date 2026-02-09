@@ -19,6 +19,10 @@ from orchestrator.services.prompt_loader import PromptLoader
 from orchestrator.services.stt_service import STTService
 from orchestrator.services.tts_service import TTSService
 from orchestrator.services.vision_service import VisionService
+from orchestrator.services.memory_service import MemoryService
+from orchestrator.services.awareness_service import AwarenessService
+from orchestrator.services.behavior_engine import BehaviorEngine
+from orchestrator.services.tool_executor import ToolExecutor, TOOL_DEFINITIONS
 
 logger = structlog.get_logger()
 
@@ -28,7 +32,7 @@ async def lifespan(app: FastAPI):
     settings = app.state.settings
     app.state.start_time = time.time()
 
-    # Initialize services
+    # ── Core services ────────────────────────────────────────────────────
     app.state.llm_router = LLMRouter(settings)
     app.state.reachy_client = ReachyClient(
         base_url=settings.agent_url,
@@ -48,7 +52,7 @@ async def lifespan(app: FastAPI):
     app.state.prompt_loader = PromptLoader()
     app.state.system_prompt = app.state.prompt_loader.get(settings.default_prompt_mode)
 
-    # STT (downloads model on first run — can take a minute)
+    # STT (downloads model on first run)
     stt = STTService(settings)
     await stt.startup()
     app.state.stt_service = stt
@@ -65,13 +69,66 @@ async def lifespan(app: FastAPI):
         reachy_client=app.state.reachy_client,
     )
 
+    # ── New services (features 1-10) ────────────────────────────────────
+
+    # Memory service (feature #2: persistent cross-session memory)
+    memory: MemoryService | None = None
+    if settings.memory_enabled:
+        memory = MemoryService(
+            db_path=settings.db_path,
+            max_context_memories=settings.memory_max_context,
+        )
+        await memory.startup()
+    app.state.memory_service = memory
+
+    # Tool executor (feature #1: LLM function calling)
+    tool_executor: ToolExecutor | None = None
+    if settings.tool_calling_enabled:
+        tool_executor = ToolExecutor(
+            reachy_client=app.state.reachy_client,
+            memory_service=memory,
+        )
+        app.state.llm_router.tool_executor = tool_executor
+    app.state.tool_executor = tool_executor
+    app.state.tool_definitions = TOOL_DEFINITIONS if settings.tool_calling_enabled else []
+
+    # Vision awareness (feature #4: real-time vision loop)
+    awareness: AwarenessService | None = None
+    if settings.awareness_enabled:
+        awareness = AwarenessService(
+            ollama=app.state.llm_router.ollama,
+            reachy_client=app.state.reachy_client,
+            vision_model=settings.ollama_vision_model,
+            interval=settings.awareness_interval,
+            buffer_size=settings.awareness_buffer_size,
+        )
+        awareness.start()
+    app.state.awareness_service = awareness
+
+    # Behavior engine (features #5, #6: attention tracking + reactive behaviors)
+    behavior: BehaviorEngine | None = None
+    if settings.behavior_enabled:
+        behavior = BehaviorEngine(
+            reachy=app.state.reachy_client,
+            awareness=awareness,
+            idle_timeout=settings.behavior_idle_timeout,
+            curiosity_interval=settings.behavior_curiosity_interval,
+        )
+        behavior.start()
+    app.state.behavior_engine = behavior
+
     logger.info(
         "reachy-orchestrator started",
         port=settings.port,
         agent_mock=settings.agent_mock,
         ollama_url=settings.ollama_url,
         text_model=settings.ollama_text_model,
-        escalation_model=settings.ollama_escalation_model,
+        features={
+            "tool_calling": settings.tool_calling_enabled,
+            "memory": settings.memory_enabled,
+            "awareness": settings.awareness_enabled,
+            "behavior": settings.behavior_enabled,
+        },
     )
 
     # Periodic conversation cleanup (every 5 minutes)
@@ -85,7 +142,14 @@ async def lifespan(app: FastAPI):
     cleanup_task = asyncio.create_task(_cleanup_loop())
     yield
 
+    # ── Shutdown ─────────────────────────────────────────────────────────
     cleanup_task.cancel()
+    if behavior:
+        behavior.stop()
+    if awareness:
+        awareness.stop()
+    if memory:
+        await memory.shutdown()
     await app.state.persistence.shutdown()
     await app.state.llm_router.close()
     await app.state.reachy_client.close()
@@ -98,7 +162,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(
         title="Reachy Orchestrator",
-        version="0.1.0",
+        version="0.2.0",
         lifespan=lifespan,
     )
     app.state.settings = settings

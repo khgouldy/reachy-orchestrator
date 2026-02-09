@@ -1,13 +1,13 @@
 """Async client for Ollama's /api/chat endpoint.
 
-Supports text chat and vision (multimodal) via base64 image attachments.
-Also supports streaming responses via chat_stream().
+Supports text chat, vision (multimodal), streaming, and tool calling.
 """
 
 import base64
 import json
 import time
 from collections.abc import AsyncIterator
+from typing import Any
 
 import httpx
 import structlog
@@ -25,13 +25,17 @@ class OllamaClient:
         model: str,
         messages: list[dict],
         images: list[bytes] | None = None,
+        tools: list[dict] | None = None,
     ) -> str:
         """Send a chat request to Ollama. Supports vision with image bytes."""
-        payload = {
+        payload: dict[str, Any] = {
             "model": model,
-            "messages": list(messages),  # copy to avoid mutation
+            "messages": [dict(m) for m in messages],  # deep-copy dicts
             "stream": False,
         }
+
+        if tools:
+            payload["tools"] = tools
 
         # For vision: attach base64 images to the last user message
         if images and payload["messages"]:
@@ -48,6 +52,42 @@ class OllamaClient:
         logger.info("ollama_chat", model=model, latency_ms=round(elapsed))
         return content
 
+    async def chat_with_tools(
+        self,
+        model: str,
+        messages: list[dict],
+        tools: list[dict],
+        images: list[bytes] | None = None,
+    ) -> dict:
+        """Chat with tool calling support. Returns the full message dict
+        which may contain tool_calls alongside content."""
+        payload: dict[str, Any] = {
+            "model": model,
+            "messages": [dict(m) for m in messages],
+            "stream": False,
+            "tools": tools,
+        }
+
+        if images and payload["messages"]:
+            last_msg = payload["messages"][-1]
+            last_msg["images"] = [base64.b64encode(img).decode() for img in images]
+
+        start = time.monotonic()
+        response = await self._client.post("/api/chat", json=payload)
+        response.raise_for_status()
+        result = response.json()
+        elapsed = (time.monotonic() - start) * 1000
+
+        message = result["message"]
+        has_tools = bool(message.get("tool_calls"))
+        logger.info(
+            "ollama_chat_tools",
+            model=model,
+            has_tool_calls=has_tools,
+            latency_ms=round(elapsed),
+        )
+        return message
+
     async def chat_stream(
         self,
         model: str,
@@ -60,9 +100,9 @@ class OllamaClient:
         a JSON object with ``message.content``; the final chunk has
         ``"done": true``.
         """
-        payload = {
+        payload: dict[str, Any] = {
             "model": model,
-            "messages": list(messages),
+            "messages": [dict(m) for m in messages],
             "stream": True,
         }
 

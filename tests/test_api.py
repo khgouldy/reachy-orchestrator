@@ -11,6 +11,7 @@ from httpx import AsyncClient, ASGITransport
 
 from orchestrator.config import Settings
 from orchestrator.main import create_app
+from tests.conftest import _setup_app_state
 
 
 # ---------------------------------------------------------------------------
@@ -35,7 +36,11 @@ class TestHealthEndpoint:
             "stt_available",
             "tts_available",
             "vision_available",
+            "memory_count",
+            "awareness_active",
+            "behavior_state",
             "models_available",
+            "available_modes",
             "uptime_seconds",
         }
         assert expected_fields == set(body.keys())
@@ -87,6 +92,10 @@ class TestHealthEndpoint:
             stt_backend="none",
             tts_backend="none",
             agent_mock=True,
+            memory_enabled=False,
+            awareness_enabled=False,
+            behavior_enabled=False,
+            tool_calling_enabled=False,
         )
         with (
             patch(
@@ -108,7 +117,9 @@ class TestHealthEndpoint:
                 return_value="mocked",
             ),
         ):
+            from tests.conftest import _setup_app_state
             app = create_app(settings)
+            _setup_app_state(app, settings)
             transport = ASGITransport(app=app)
             async with AsyncClient(
                 transport=transport, base_url="http://test"
@@ -141,8 +152,8 @@ class TestConversationMessage:
         assert "conversation_id" in body
         assert "latency_ms" in body
 
-    async def test_conversation_returns_expression(self, client_and_mocks):
-        """Response includes an inferred expression field."""
+    async def test_conversation_returns_response(self, client_and_mocks):
+        """Response includes expected fields."""
         client, mocks = client_and_mocks
         mocks["chat"].return_value = "Hello! Nice to meet you."
 
@@ -150,7 +161,8 @@ class TestConversationMessage:
             "/conversation/message", json={"text": "hi there"}
         )
         body = resp.json()
-        assert body["expression"] is not None
+        assert "text" in body
+        assert "model_used" in body
 
     async def test_conversation_model_used_is_text_model(self, client_and_mocks):
         """Default routing should use the text model."""
@@ -272,6 +284,10 @@ class TestVisionDescribe:
             stt_backend="none",
             tts_backend="none",
             agent_mock=True,
+            memory_enabled=False,
+            awareness_enabled=False,
+            behavior_enabled=False,
+            tool_calling_enabled=False,
         )
         with (
             patch(
@@ -291,6 +307,7 @@ class TestVisionDescribe:
             ),
         ):
             app = create_app(settings)
+            _setup_app_state(app, settings)
             transport = ASGITransport(app=app)
             async with AsyncClient(
                 transport=transport, base_url="http://test"
@@ -311,6 +328,10 @@ class TestVisionDescribe:
             stt_backend="none",
             tts_backend="none",
             agent_mock=True,
+            memory_enabled=False,
+            awareness_enabled=False,
+            behavior_enabled=False,
+            tool_calling_enabled=False,
         )
         with (
             patch(
@@ -329,6 +350,7 @@ class TestVisionDescribe:
             ),
         ):
             app = create_app(settings)
+            _setup_app_state(app, settings)
             transport = ASGITransport(app=app)
             async with AsyncClient(
                 transport=transport, base_url="http://test"
@@ -346,6 +368,10 @@ class TestVisionDescribe:
             stt_backend="none",
             tts_backend="none",
             agent_mock=True,
+            memory_enabled=False,
+            awareness_enabled=False,
+            behavior_enabled=False,
+            tool_calling_enabled=False,
         )
         with (
             patch(
@@ -364,6 +390,7 @@ class TestVisionDescribe:
             ),
         ):
             app = create_app(settings)
+            _setup_app_state(app, settings)
             transport = ASGITransport(app=app)
             async with AsyncClient(
                 transport=transport, base_url="http://test"
@@ -388,6 +415,10 @@ class TestVisionDescribe:
             stt_backend="none",
             tts_backend="none",
             agent_mock=True,
+            memory_enabled=False,
+            awareness_enabled=False,
+            behavior_enabled=False,
+            tool_calling_enabled=False,
         )
         with (
             patch(
@@ -407,6 +438,7 @@ class TestVisionDescribe:
             ),
         ):
             app = create_app(settings)
+            _setup_app_state(app, settings)
             transport = ASGITransport(app=app)
             async with AsyncClient(
                 transport=transport, base_url="http://test"
