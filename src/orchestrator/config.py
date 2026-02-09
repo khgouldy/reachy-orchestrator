@@ -58,4 +58,10 @@ class Settings(BaseSettings):
     # Tool calling
     tool_calling_enabled: bool = True
 
+    # Alerts
+    alerts_enabled: bool = True
+    alerts_cooldown: float = 300.0  # Default seconds between re-triggers
+    alerts_notify_urls: list[str] = []  # Default Apprise URLs (all rules)
+    alerts_rules_path: str = "config/alerts.yaml"
+
     model_config = {"env_prefix": "ORCH_", "env_file": ".env"}

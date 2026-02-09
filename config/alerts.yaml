@@ -1,0 +1,74 @@
+# ── Reachy Vision Alert Rules ──────────────────────────────────────────
+#
+# Each rule defines a condition the camera should watch for, a custom
+# notification message, and notification channel URLs.
+#
+# ── Channel Setup ─────────────────────────────────────────────────────
+#
+# DISCORD:
+#   1. Server Settings > Integrations > Webhooks > New Webhook
+#   2. Copy webhook URL: https://discord.com/api/webhooks/WEBHOOK_ID/WEBHOOK_TOKEN
+#   3. Use: discord://WEBHOOK_ID/WEBHOOK_TOKEN
+#
+# EMAIL (Gmail example):
+#   1. Enable 2FA on your Google account
+#   2. Create an App Password: myaccount.google.com > Security > App passwords
+#   3. Use: mailto://YOUR_EMAIL:APP_PASSWORD@gmail.com
+#   Note: sends TO yourself. For a different recipient add ?to=other@email.com
+#
+# WHATSAPP (via CallMeBot - free):
+#   1. Add +34 644 52 74 88 to your phone contacts
+#   2. Send "I allow callmebot to send me messages" to that number on WhatsApp
+#   3. Wait for the API key reply
+#   4. Use: whatsapp://YOUR_PHONE_NUMBER/YOUR_APIKEY
+#   Example: whatsapp://+1234567890/123456
+#
+# OTHER CHANNELS (via Apprise):
+#   Slack:     slack://token_a/token_b/token_c/#channel
+#   Telegram:  tgram://bot_token/chat_id
+#   Webhook:   json://your-server.com/hooks/reachy
+#   Full list: https://github.com/caronc/apprise/wiki
+#
+# If notify_urls is omitted, the global ORCH_ALERTS_NOTIFY_URLS is used.
+# Cooldown is in seconds (default 300 = 5 minutes between re-triggers).
+# ───────────────────────────────────────────────────────────────────────
+
+rules:
+  - id: person-detected
+    name: Person Detected
+    condition: "A person, human, or someone is visible in the scene"
+    message: "Reachy spotted someone! A person has appeared in view."
+    cooldown: 120
+    enabled: true
+    # notify_urls:
+    #   - discord://WEBHOOK_ID/WEBHOOK_TOKEN
+    #   - whatsapp://+1234567890/APIKEY
+    #   - mailto://you:app_password@gmail.com
+
+  - id: package-delivered
+    name: Package Delivery
+    condition: "A package, box, parcel, or delivery has been left on the ground or at the door"
+    message: "Looks like a package was delivered! Check the door."
+    cooldown: 600
+    enabled: true
+
+  - id: pet-on-furniture
+    name: Pet on Furniture
+    condition: "A cat or dog is on top of a table, couch, counter, or desk"
+    message: "Caught in the act! Your pet is on the furniture again."
+    cooldown: 300
+    enabled: true
+
+  - id: door-left-open
+    name: Door Left Open
+    condition: "A door or gate appears to be open or ajar"
+    message: "Heads up - a door appears to have been left open."
+    cooldown: 600
+    enabled: false
+
+  - id: unusual-activity
+    name: Unusual Activity
+    condition: "Something looks unusual, out of place, or there is unexpected movement or a mess"
+    message: "Reachy noticed something unusual in the environment."
+    cooldown: 900
+    enabled: false

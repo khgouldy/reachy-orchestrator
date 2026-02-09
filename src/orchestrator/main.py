@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from orchestrator.config import Settings
-from orchestrator.routers import health, conversation, vision, streaming
+from orchestrator.routers import health, conversation, vision, streaming, alerts
 from orchestrator.services.llm_router import LLMRouter
 from orchestrator.services.reachy_client import ReachyClient
 from orchestrator.services.conversation import ConversationManager
@@ -23,6 +23,7 @@ from orchestrator.services.memory_service import MemoryService
 from orchestrator.services.awareness_service import AwarenessService
 from orchestrator.services.behavior_engine import BehaviorEngine
 from orchestrator.services.tool_executor import ToolExecutor, TOOL_DEFINITIONS
+from orchestrator.services.alert_service import AlertService
 
 logger = structlog.get_logger()
 
@@ -105,6 +106,20 @@ async def lifespan(app: FastAPI):
         awareness.start()
     app.state.awareness_service = awareness
 
+    # Alert service (vision-based alerting with notifications)
+    alert_svc: AlertService | None = None
+    if settings.alerts_enabled and awareness is not None:
+        alert_svc = AlertService(
+            ollama=app.state.llm_router.ollama,
+            text_model=settings.ollama_text_model,
+            default_notify_urls=settings.alerts_notify_urls,
+            default_cooldown=settings.alerts_cooldown,
+            rules_path=settings.alerts_rules_path,
+        )
+        await alert_svc.startup()
+        awareness.on_scene_change(alert_svc.on_scene_change)
+    app.state.alert_service = alert_svc
+
     # Behavior engine (features #5, #6: attention tracking + reactive behaviors)
     behavior: BehaviorEngine | None = None
     if settings.behavior_enabled:
@@ -128,6 +143,7 @@ async def lifespan(app: FastAPI):
             "memory": settings.memory_enabled,
             "awareness": settings.awareness_enabled,
             "behavior": settings.behavior_enabled,
+            "alerts": settings.alerts_enabled,
         },
     )
 
@@ -148,6 +164,8 @@ async def lifespan(app: FastAPI):
         behavior.stop()
     if awareness:
         awareness.stop()
+    if alert_svc:
+        await alert_svc.shutdown()
     if memory:
         await memory.shutdown()
     await app.state.persistence.shutdown()
@@ -179,6 +197,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(conversation.router)
     app.include_router(vision.router)
     app.include_router(streaming.router)
+    app.include_router(alerts.router)
 
     # Serve web dashboard static files
     static_dir = Path(__file__).parent.parent.parent / "web" / "static"

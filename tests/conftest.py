@@ -25,6 +25,7 @@ def test_settings() -> Settings:
         awareness_enabled=False,
         behavior_enabled=False,
         tool_calling_enabled=False,
+        alerts_enabled=False,
     )
 
 
@@ -65,6 +66,7 @@ def _setup_app_state(app, settings):
     app.state.behavior_engine = None
     app.state.tool_executor = None
     app.state.tool_definitions = []
+    app.state.alert_service = None
 
     # Vision service
     from orchestrator.services.vision_service import VisionService
