@@ -78,8 +78,9 @@ class MemoryService:
         category: str = "general",
         source_conversation: str | None = None,
         importance: int = 1,
+        person_id: int | None = None,
     ):
-        """Store a single memory fact."""
+        """Store a single memory fact, optionally linked to a person."""
         if self._db is None:
             return
         # Avoid duplicates (exact match)
@@ -96,13 +97,22 @@ class MemoryService:
             return
 
         now = time.time()
-        await self._db.execute(
-            "INSERT INTO memories (fact, category, source_conversation, importance, created_at, last_accessed) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
-            (fact, category, source_conversation, importance, now, now),
-        )
+        # Use person_id column if available (added by face service migration)
+        try:
+            await self._db.execute(
+                "INSERT INTO memories (fact, category, source_conversation, importance, "
+                "created_at, last_accessed, person_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (fact, category, source_conversation, importance, now, now, person_id),
+            )
+        except Exception:
+            # Fallback if person_id column doesn't exist yet
+            await self._db.execute(
+                "INSERT INTO memories (fact, category, source_conversation, importance, "
+                "created_at, last_accessed) VALUES (?, ?, ?, ?, ?, ?)",
+                (fact, category, source_conversation, importance, now, now),
+            )
         await self._db.commit()
-        logger.info("memory_stored", fact=fact[:60], category=category)
+        logger.info("memory_stored", fact=fact[:60], category=category, person_id=person_id)
 
     async def recall(
         self,

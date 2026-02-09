@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from orchestrator.config import Settings
-from orchestrator.routers import health, conversation, vision, streaming, alerts
+from orchestrator.routers import health, conversation, vision, streaming, alerts, narrator, faces, tracker, sound
 from orchestrator.services.llm_router import LLMRouter
 from orchestrator.services.reachy_client import ReachyClient
 from orchestrator.services.conversation import ConversationManager
@@ -24,6 +24,10 @@ from orchestrator.services.awareness_service import AwarenessService
 from orchestrator.services.behavior_engine import BehaviorEngine
 from orchestrator.services.tool_executor import ToolExecutor, TOOL_DEFINITIONS
 from orchestrator.services.alert_service import AlertService
+from orchestrator.services.narrator_service import NarratorService
+from orchestrator.services.face_service import FaceService
+from orchestrator.services.tracker_service import TrackerService
+from orchestrator.services.sound_localizer import SoundLocalizer
 
 logger = structlog.get_logger()
 
@@ -132,6 +136,61 @@ async def lifespan(app: FastAPI):
         behavior.start()
     app.state.behavior_engine = behavior
 
+    # Narrator service (proactive scene narration)
+    narrator: NarratorService | None = None
+    if settings.narrator_enabled and awareness is not None:
+        narrator = NarratorService(
+            ollama=app.state.llm_router.ollama,
+            text_model=settings.ollama_text_model,
+            tts=tts,
+            reachy=app.state.reachy_client,
+            awareness=awareness,
+            behavior=behavior,
+            cooldown=float(settings.narrator_cooldown_seconds),
+            significance_threshold=settings.narrator_significance_threshold,
+        )
+    app.state.narrator_service = narrator
+
+    # Face recognition service (face ID + personalized memory)
+    face_svc: FaceService | None = None
+    if settings.face_recognition_enabled:
+        face_svc = FaceService(
+            db_path=settings.db_path,
+            reachy_client=app.state.reachy_client,
+            similarity_threshold=settings.face_similarity_threshold,
+        )
+        await face_svc.startup()
+        # Wire face service into tool executor for person-tagged memories
+        if tool_executor:
+            tool_executor.face_service = face_svc
+    app.state.face_service = face_svc
+
+    # Visual object tracker (head following via PID control)
+    tracker_svc: TrackerService | None = None
+    if settings.tracking_enabled:
+        tracker_svc = TrackerService(
+            reachy=app.state.reachy_client,
+            behavior=behavior,
+            fps=settings.tracking_fps,
+            kp=settings.tracking_pid_kp,
+            ki=settings.tracking_pid_ki,
+            kd=settings.tracking_pid_kd,
+        )
+    app.state.tracker_service = tracker_svc
+
+    # Sound source localization (head-sweep audio sampling)
+    sound_localizer: SoundLocalizer | None = None
+    if settings.sound_localization_enabled:
+        sound_localizer = SoundLocalizer(
+            reachy=app.state.reachy_client,
+            behavior=behavior,
+            sweep_positions=settings.sound_localization_sweep_positions,
+            threshold_multiplier=settings.sound_localization_threshold,
+        )
+        await sound_localizer.calibrate()
+        sound_localizer.start()
+    app.state.sound_localizer = sound_localizer
+
     logger.info(
         "reachy-orchestrator started",
         port=settings.port,
@@ -144,6 +203,10 @@ async def lifespan(app: FastAPI):
             "awareness": settings.awareness_enabled,
             "behavior": settings.behavior_enabled,
             "alerts": settings.alerts_enabled,
+            "narrator": settings.narrator_enabled,
+            "face_recognition": settings.face_recognition_enabled,
+            "sound_localization": settings.sound_localization_enabled,
+            "tracking": settings.tracking_enabled,
         },
     )
 
@@ -160,12 +223,18 @@ async def lifespan(app: FastAPI):
 
     # ── Shutdown ─────────────────────────────────────────────────────────
     cleanup_task.cancel()
+    if tracker_svc:
+        tracker_svc.stop()
+    if sound_localizer:
+        sound_localizer.stop()
     if behavior:
         behavior.stop()
     if awareness:
         awareness.stop()
     if alert_svc:
         await alert_svc.shutdown()
+    if face_svc:
+        await face_svc.shutdown()
     if memory:
         await memory.shutdown()
     await app.state.persistence.shutdown()
@@ -198,6 +267,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(vision.router)
     app.include_router(streaming.router)
     app.include_router(alerts.router)
+    app.include_router(narrator.router)
+    app.include_router(faces.router)
+    app.include_router(sound.router)
+    app.include_router(tracker.router)
 
     # Serve web dashboard static files
     static_dir = Path(__file__).parent.parent.parent / "web" / "static"

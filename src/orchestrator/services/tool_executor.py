@@ -14,6 +14,7 @@ import structlog
 
 if TYPE_CHECKING:
     from orchestrator.services.memory_service import MemoryService
+    from orchestrator.services.face_service import FaceService
     from orchestrator.services.reachy_client import ReachyClient
 
 logger = structlog.get_logger()
@@ -132,9 +133,11 @@ class ToolExecutor:
         self,
         reachy_client: ReachyClient,
         memory_service: MemoryService | None = None,
+        face_service: FaceService | None = None,
     ):
         self.reachy = reachy_client
         self.memory = memory_service
+        self.face_service: FaceService | None = face_service
 
     async def execute(self, tool_name: str, arguments: dict[str, Any]) -> str:
         """Execute a tool call and return a result description."""
@@ -208,7 +211,15 @@ class ToolExecutor:
         if not fact:
             return "No fact provided."
         if self.memory:
-            await self.memory.store(fact, category)
+            # Auto-tag with person_id if face recognition is active
+            person_id = None
+            person_name = None
+            if self.face_service and self.face_service.current_person:
+                person_id = self.face_service.current_person["id"]
+                person_name = self.face_service.current_person["name"]
+            await self.memory.store(fact, category, person_id=person_id)
+            if person_name:
+                return f"Remembered about {person_name}: {fact}"
             return f"Remembered: {fact}"
         return "Memory not available."
 

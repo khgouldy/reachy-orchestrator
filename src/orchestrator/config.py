@@ -64,4 +64,25 @@ class Settings(BaseSettings):
     alerts_notify_urls: list[str] = []  # Default Apprise URLs (all rules)
     alerts_rules_path: str = "config/alerts.yaml"
 
+    # Narrator (proactive scene narration)
+    narrator_enabled: bool = False
+    narrator_cooldown_seconds: int = 30
+    narrator_significance_threshold: str = "medium"  # low / medium / high
+
+    # Visual object tracker (head following)
+    tracking_enabled: bool = False
+    tracking_fps: int = 5
+    tracking_pid_kp: float = 0.03
+    tracking_pid_ki: float = 0.001
+    tracking_pid_kd: float = 0.01
+
+    # Sound localization
+    sound_localization_enabled: bool = False
+    sound_localization_threshold: float = 3.0  # Multiplier above noise floor
+    sound_localization_sweep_positions: int = 5
+
+    # Face recognition
+    face_recognition_enabled: bool = False
+    face_similarity_threshold: float = 0.6
+
     model_config = {"env_prefix": "ORCH_", "env_file": ".env"}

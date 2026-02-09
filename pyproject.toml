@@ -19,6 +19,9 @@ dependencies = [
     "faster-whisper>=1.1.0",
     "piper-tts>=1.4.0",
     "apprise>=1.8.0",
+    "insightface>=0.7.0",
+    "onnxruntime>=1.16.0",
+    "mediapipe>=0.10.0",
 ]
 
 [project.optional-dependencies]

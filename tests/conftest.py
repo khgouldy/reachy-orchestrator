@@ -26,6 +26,10 @@ def test_settings() -> Settings:
         behavior_enabled=False,
         tool_calling_enabled=False,
         alerts_enabled=False,
+        narrator_enabled=False,
+        face_recognition_enabled=False,
+        sound_localization_enabled=False,
+        tracking_enabled=False,
     )
 
 
@@ -67,6 +71,10 @@ def _setup_app_state(app, settings):
     app.state.tool_executor = None
     app.state.tool_definitions = []
     app.state.alert_service = None
+    app.state.narrator_service = None
+    app.state.face_service = None
+    app.state.sound_localizer = None
+    app.state.tracker_service = None
 
     # Vision service
     from orchestrator.services.vision_service import VisionService
